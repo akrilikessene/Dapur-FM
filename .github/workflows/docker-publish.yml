@@ -32,11 +32,12 @@ jobs:
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
+        env:
+          BUILDKIT_PROGRESS: plain
         with:
           context: .
           push: true
+          provenance: false
           tags: |
             ${{ steps.repo.outputs.image }}:latest
             ${{ steps.repo.outputs.image }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

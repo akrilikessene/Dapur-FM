@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:22-slim
 
 WORKDIR /app
 
@@ -8,8 +8,11 @@ RUN npm install --legacy-peer-deps
 COPY . .
 RUN npm run build
 
+RUN mkdir -p /app/data
+
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV DATA_DIR=/app/data
 
 EXPOSE 3000
 
