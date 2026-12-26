@@ -12,22 +12,61 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
 
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState<number>(0);
+  const [remainingSec, setRemainingSec] = useState(0);
+
+  useEffect(() => {
+    if (lockedUntil <= Date.now()) {
+      setRemainingSec(0);
+      return;
+    }
+    const tick = () => {
+      const left = Math.ceil((lockedUntil - Date.now()) / 1000);
+      if (left <= 0) {
+        setRemainingSec(0);
+        setLockedUntil(0);
+        setError('');
+      } else {
+        setRemainingSec(left);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 500);
+    return () => window.clearInterval(id);
+  }, [lockedUntil]);
+
+  const isLocked = remainingSec > 0;
+
   const verifyPin = useCallback(
     (code: string) => {
+      if (Date.now() < lockedUntil) return;
       const matched = users.find((u) => u.isActive && u.pin === code);
       if (!matched) {
-        setError('PIN tidak ditemukan atau akun sedang dinonaktifkan.');
         setPin('');
+        setFailedAttempts((prev) => {
+          const next = prev + 1;
+          if (next >= 5) {
+            setLockedUntil(Date.now() + 30_000);
+            setError('Terlalu banyak percobaan gagal. Coba lagi dalam 30 detik.');
+            return 0;
+          }
+          setError(`PIN tidak sesuai. Sisa percobaan: ${5 - next}`);
+          return next;
+        });
         return;
       }
+      setFailedAttempts(0);
+      setLockedUntil(0);
       setError('');
       onLogin(matched);
     },
-    [onLogin, users],
+    [lockedUntil, onLogin, users],
   );
 
   const pressDigit = useCallback(
     (digit: string) => {
+      if (Date.now() < lockedUntil) return;
       setError('');
       setPin((prev) => {
         if (prev.length >= 4) return prev;
@@ -38,13 +77,14 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
         return next;
       });
     },
-    [verifyPin],
+    [lockedUntil, verifyPin],
   );
 
   const handleBackspace = useCallback(() => {
+    if (Date.now() < lockedUntil) return;
     setError('');
     setPin((prev) => prev.slice(0, -1));
-  }, []);
+  }, [lockedUntil]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -59,9 +99,6 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleBackspace, pin, pressDigit, verifyPin]);
-
-  const ownerDemo = users.find((u) => u.isActive && u.role === 'OWNER');
-  const kasirDemo = users.find((u) => u.isActive && u.role === 'KASIR');
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f4f3ef] px-4 py-8 sm:px-6">
@@ -167,7 +204,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
           </div>
 
           <div className="mb-3 min-h-[20px] text-center text-xs font-medium text-rose-800">
-            {error}
+            {isLocked ? `Terkunci sementara. Tunggu ${remainingSec} detik.` : error}
           </div>
 
           {/* Numpad */}
@@ -176,31 +213,34 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
               <button
                 key={d}
                 type="button"
+                disabled={isLocked}
                 onClick={() => pressDigit(d)}
-                className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-stone-50/70 font-mono text-lg font-semibold text-stone-900 transition-all duration-150 hover:border-stone-300 hover:bg-white active:scale-[0.95] active:bg-stone-100"
+                className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-stone-50/70 font-mono text-lg font-semibold text-stone-900 transition-all duration-150 hover:border-stone-300 hover:bg-white active:scale-[0.95] active:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 {d}
               </button>
             ))}
             <button
               type="button"
+              disabled={isLocked}
               onClick={handleBackspace}
               aria-label="Hapus digit PIN"
-              className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-white text-stone-500 transition-all duration-150 hover:bg-stone-50 hover:text-stone-900 active:scale-[0.95]"
+              className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-white text-stone-500 transition-all duration-150 hover:bg-stone-50 hover:text-stone-900 active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Delete className="h-5 w-5" />
             </button>
             <button
               type="button"
+              disabled={isLocked}
               onClick={() => pressDigit('0')}
-              className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-stone-50/70 font-mono text-lg font-semibold text-stone-900 transition-all duration-150 hover:border-stone-300 hover:bg-white active:scale-[0.95] active:bg-stone-100"
+              className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-stone-50/70 font-mono text-lg font-semibold text-stone-900 transition-all duration-150 hover:border-stone-300 hover:bg-white active:scale-[0.95] active:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-45"
             >
               0
             </button>
             <button
               type="button"
               onClick={() => verifyPin(pin)}
-              disabled={pin.length !== 4}
+              disabled={isLocked || pin.length !== 4}
               aria-label="Masuk dengan PIN"
               className="btn-lacquer flex h-14 items-center justify-center rounded-2xl text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-35"
             >
@@ -208,32 +248,9 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
             </button>
           </div>
 
-          {/* Demo shortcuts */}
-          <div className="mt-7 border-t border-stone-100 pt-5 text-center">
-            <span className="text-[11px] font-medium text-stone-400">
-              Pintasan masuk untuk uji coba
-            </span>
-            <div className="mt-2.5 flex items-center justify-center gap-2.5">
-              {ownerDemo ? (
-                <button
-                  type="button"
-                  onClick={() => onLogin(ownerDemo)}
-                  className="min-h-[38px] whitespace-nowrap rounded-xl border border-stone-200 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:border-stone-900 hover:bg-stone-900 hover:text-white"
-                >
-                  Owner · <span className="font-mono">{ownerDemo.pin}</span>
-                </button>
-              ) : null}
-              {kasirDemo ? (
-                <button
-                  type="button"
-                  onClick={() => onLogin(kasirDemo)}
-                  className="min-h-[38px] whitespace-nowrap rounded-xl border border-stone-200 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:border-stone-900 hover:bg-stone-900 hover:text-white"
-                >
-                  Kasir · <span className="font-mono">{kasirDemo.pin}</span>
-                </button>
-              ) : null}
-            </div>
-          </div>
+          <p className="mt-7 text-center text-[11px] text-stone-400">
+            Akses khusus staf &amp; pemilik terdaftar
+          </p>
         </div>
       </div>
     </div>
