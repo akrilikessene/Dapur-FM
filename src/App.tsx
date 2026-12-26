@@ -70,17 +70,23 @@ export default function App() {
     };
   }, []);
 
+  const handleSessionExpired = useCallback(() => {
+    setCurrentUser(null);
+    setActiveTab('pos');
+    notify('Sesi berakhir. Silakan masukkan PIN kembali.', 'error');
+  }, [notify]);
+
   const isOnline = useOnlineStatus();
-  const pos = usePosDB(notify);
+  const pos = usePosDB(notify, handleSessionExpired);
   const btPrinter = useBluetoothPrinter();
 
-  // Sync browser tab favicon with custom logo when updated
+  // Sync browser tab favicon with custom logo when updated (including login screen).
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
     if (link) {
-      link.href = pos.db.settings.logoUrl || '/icon.svg';
+      link.href = pos.bootstrap?.logoUrl || pos.db.settings.logoUrl || '/icon.svg';
     }
-  }, [pos.db.settings.logoUrl]);
+  }, [pos.bootstrap?.logoUrl, pos.db.settings.logoUrl]);
 
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
   const [activeTab, setActiveTab] = useState<AppTab>('pos');
@@ -121,6 +127,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    void pos.logoutSession();
     setCurrentUser(null);
     setActiveTab('pos');
   };
@@ -166,10 +173,17 @@ export default function App() {
     }
   };
 
-  if (!activeUser) {
+  if (!activeUser || !pos.authToken) {
     return (
       <>
-        <PinLogin settings={pos.db.settings} users={pos.db.users} onLogin={handleLogin} />
+        <PinLogin
+          storeName={pos.bootstrap?.storeName || pos.db.settings.storeName}
+          address={pos.bootstrap?.address || pos.db.settings.address}
+          phone={pos.bootstrap?.phone || pos.db.settings.phone}
+          logoUrl={pos.bootstrap?.logoUrl ?? pos.db.settings.logoUrl}
+          onVerifyPin={pos.loginWithPin}
+          onLogin={handleLogin}
+        />
         <div id="print-area" />
         {toast ? (
           <div
@@ -303,13 +317,24 @@ export default function App() {
               >
                 {pos.openShift ? 'Shift aktif' : 'Shift belum dibuka'}
               </span>
-              {!isOnline ? (
+              {!isOnline || pos.syncStatus === 'offline' ? (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="inline-flex items-center gap-1 font-semibold text-amber-700">
                     <WifiOff className="h-3.5 w-3.5" />
                     Offline lokal
                   </span>
+                </>
+              ) : pos.syncStatus === 'error' ? (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <button
+                    type="button"
+                    onClick={() => void pos.syncNow(false)}
+                    className="font-semibold text-rose-800 underline underline-offset-2"
+                  >
+                    Coba sinkron lagi
+                  </button>
                 </>
               ) : null}
             </div>
@@ -508,6 +533,7 @@ export default function App() {
             products={pos.db.products}
             settings={pos.db.settings}
             isOnline={isOnline}
+            authToken={pos.authToken}
             onNotify={notify}
           />
         ) : null}
@@ -516,20 +542,27 @@ export default function App() {
           <BackupView
             db={pos.db}
             currentUser={activeUser}
+            syncStatus={pos.syncStatus}
+            lastSyncAt={pos.lastSyncAt}
+            remoteVersion={pos.remoteVersion}
             btPrinter={btPrinter}
+            onSyncNow={() => pos.syncNow(false)}
             onUpdateSettings={(next) => pos.updateSettings(activeUser, next)}
             onMarkBackupDone={pos.markBackupDone}
-            onAddUser={(name, pin, role) => pos.addUserAccount(activeUser, name, pin, role)}
-            onUpdateUserPin={(uid, newPin) => pos.updateUserPin(activeUser, uid, newPin)}
-            onToggleUserActive={(uid) => pos.toggleUserActive(activeUser, uid)}
+            onAddUser={(name, pin, role) => pos.addUserAccount(name, pin, role)}
+            onUpdateUserPin={(uid, newPin) => pos.updateUserPin(uid, newPin)}
+            onToggleUserActive={(uid) => pos.toggleUserActive(uid)}
             onRestoreDB={pos.restoreDatabase}
-            onResetDemo={() => {
-              pos.resetToDemo();
-              setCart([]);
-              setDiscountType('NONE');
-              setDiscountValue(0);
-              setSelectedMemberId(null);
-              setRedeemPoints(0);
+            onResetDemo={async () => {
+              const res = await pos.resetToDemo();
+              if (res.ok) {
+                setCart([]);
+                setDiscountType('NONE');
+                setDiscountValue(0);
+                setSelectedMemberId(null);
+                setRedeemPoints(0);
+              }
+              return res;
             }}
             onNotify={notify}
           />

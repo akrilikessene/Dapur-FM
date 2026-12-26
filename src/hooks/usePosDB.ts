@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useState} from 'react';
+import {useCallback, useEffect, useRef, useState} from 'react';
 import {createDefaultDatabase} from '../data/defaultData';
 import type {
   CartItem,
@@ -22,51 +22,106 @@ import {calcShiftSummary, getCartTotals, todayStr, uid} from '../utils/format';
 
 const STORAGE_KEY = 'dapur_fm_pos_v2';
 
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'offline' | 'error';
+
+export interface BootstrapBranding {
+  storeName: string;
+  address: string;
+  phone: string;
+  logoUrl: string | null;
+  rev: number;
+  updatedAt: string;
+}
+
+function normalizeIncomingDb(raw: Partial<PosDatabase>): PosDatabase {
+  const def = createDefaultDatabase();
+  const savedBanners = raw.settings?.banners;
+  const normalizedBanners =
+    Array.isArray(savedBanners) && savedBanners.length > 0
+      ? def.settings.banners.map((fallback, idx) => ({
+          ...fallback,
+          ...(savedBanners[idx] || {}),
+        }))
+      : def.settings.banners;
+  return {
+    ...def,
+    ...raw,
+    settings: {...def.settings, ...(raw.settings || {}), banners: normalizedBanners},
+    users: Array.isArray(raw.users)
+      ? raw.users.map(({id, name, role, isActive}) => ({id, name, role, isActive}))
+      : def.users.map(({id, name, role, isActive}) => ({id, name, role, isActive})),
+    categories: Array.isArray(raw.categories) ? raw.categories : def.categories,
+    products: Array.isArray(raw.products) ? raw.products : def.products,
+    shifts: Array.isArray(raw.shifts) ? raw.shifts : [],
+    cashMovements: Array.isArray(raw.cashMovements) ? raw.cashMovements : [],
+    transactions: Array.isArray(raw.transactions) ? raw.transactions : [],
+    stockMovements: Array.isArray(raw.stockMovements) ? raw.stockMovements : [],
+    auditLogs: Array.isArray(raw.auditLogs) ? raw.auditLogs : [],
+    rawMaterials: Array.isArray(raw.rawMaterials) ? raw.rawMaterials : def.rawMaterials,
+    supplierPurchases: Array.isArray(raw.supplierPurchases) ? raw.supplierPurchases : [],
+    recipes: Array.isArray(raw.recipes) ? raw.recipes : def.recipes,
+    productionLogs: Array.isArray(raw.productionLogs) ? raw.productionLogs : [],
+    members: Array.isArray(raw.members) ? raw.members : def.members,
+  };
+}
+
 function loadDatabase(): PosDatabase {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PosDatabase>;
       if (parsed && Array.isArray(parsed.products) && parsed.settings && Array.isArray(parsed.users)) {
-        const def = createDefaultDatabase();
-        const savedBanners = parsed.settings.banners;
-        const normalizedBanners =
-          Array.isArray(savedBanners) && savedBanners.length > 0
-            ? def.settings.banners.map((fallback, idx) => ({
-                ...fallback,
-                ...(savedBanners[idx] || {}),
-              }))
-            : def.settings.banners;
-        return {
-          ...def,
-          ...parsed,
-          settings: {...def.settings, ...parsed.settings, banners: normalizedBanners},
-          categories: Array.isArray(parsed.categories) ? parsed.categories : def.categories,
-          shifts: Array.isArray(parsed.shifts) ? parsed.shifts : [],
-          cashMovements: Array.isArray(parsed.cashMovements) ? parsed.cashMovements : [],
-          transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
-          stockMovements: Array.isArray(parsed.stockMovements) ? parsed.stockMovements : [],
-          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-          rawMaterials: Array.isArray(parsed.rawMaterials) ? parsed.rawMaterials : def.rawMaterials,
-          supplierPurchases: Array.isArray(parsed.supplierPurchases) ? parsed.supplierPurchases : [],
-          recipes: Array.isArray(parsed.recipes) ? parsed.recipes : def.recipes,
-          productionLogs: Array.isArray(parsed.productionLogs) ? parsed.productionLogs : [],
-          members: Array.isArray(parsed.members) ? parsed.members : def.members,
-        };
+        return normalizeIncomingDb(parsed);
       }
     }
   } catch {
     // Fallback to clean seed database if corrupted.
   }
-  return createDefaultDatabase();
+  return normalizeIncomingDb(createDefaultDatabase());
 }
 
-export function usePosDB(onNotify: (msg: string, tone?: 'default' | 'error' | 'success') => void) {
+export function usePosDB(
+  onNotify: (msg: string, tone?: 'default' | 'error' | 'success') => void,
+  onSessionExpired?: () => void,
+) {
   const [db, setDb] = useState<PosDatabase>(() => loadDatabase());
+  const [authToken, setAuthToken] = useState<string | null>(null);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [lastSyncAt, setLastSyncAt] = useState<string | null>(null);
+  const [remoteVersion, setRemoteVersion] = useState(0);
+  const [bootstrap, setBootstrap] = useState<BootstrapBranding | null>(null);
+
+  const clientIdRef = useRef<string>(uid('cli'));
+  const authTokenRef = useRef<string | null>(null);
+  const revRef = useRef<number>(0);
+  const latestDbRef = useRef<PosDatabase>(db);
+  const isRemoteApplyRef = useRef<boolean>(false);
+  const pendingDirtyRef = useRef<boolean>(false);
+  const isPushingRef = useRef<boolean>(false);
+  const pushQueuedRef = useRef<boolean>(false);
+  const pushTimerRef = useRef<number | null>(null);
+  const onSessionExpiredRef = useRef(onSessionExpired);
 
   useEffect(() => {
+    onSessionExpiredRef.current = onSessionExpired;
+  }, [onSessionExpired]);
+
+  useEffect(() => {
+    authTokenRef.current = authToken;
+  }, [authToken]);
+
+  useEffect(() => {
+    latestDbRef.current = db;
+  }, [db]);
+
+  // Persist offline cache to localStorage (never stores PINs or session tokens).
+  useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+      const sanitized: PosDatabase = {
+        ...db,
+        users: db.users.map(({id, name, role, isActive}) => ({id, name, role, isActive})),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(sanitized));
     } catch {
       onNotify(
         'Penyimpanan lokal hampir penuh. Kurangi ukuran foto menu atau unduh backup JSON.',
@@ -74,6 +129,399 @@ export function usePosDB(onNotify: (msg: string, tone?: 'default' | 'error' | 's
       );
     }
   }, [db, onNotify]);
+
+  const applyServerSnapshot = useCallback((nextRaw: Partial<PosDatabase>, rev: number, updatedAt?: string) => {
+    const normalized = normalizeIncomingDb(nextRaw);
+    revRef.current = rev;
+    isRemoteApplyRef.current = true;
+    latestDbRef.current = normalized;
+    setDb(normalized);
+    setBootstrap({
+      storeName: normalized.settings.storeName,
+      address: normalized.settings.address,
+      phone: normalized.settings.phone,
+      logoUrl: normalized.settings.logoUrl,
+      rev,
+      updatedAt: updatedAt || new Date().toISOString(),
+    });
+    setLastSyncAt(updatedAt || new Date().toISOString());
+    setRemoteVersion((v) => v + 1);
+    setSyncStatus('synced');
+  }, []);
+
+  const handleUnauthorized = useCallback(() => {
+    authTokenRef.current = null;
+    setAuthToken(null);
+    pendingDirtyRef.current = false;
+    setSyncStatus('idle');
+    onSessionExpiredRef.current?.();
+  }, []);
+
+  const fetchBootstrap = useCallback(async () => {
+    try {
+      const res = await fetch('/api/sync/bootstrap', {cache: 'no-store'});
+      if (!res.ok) return;
+      const data = (await res.json()) as Partial<BootstrapBranding>;
+      if (data && typeof data.storeName === 'string') {
+        setBootstrap({
+          storeName: data.storeName,
+          address: typeof data.address === 'string' ? data.address : '',
+          phone: typeof data.phone === 'string' ? data.phone : '',
+          logoUrl: typeof data.logoUrl === 'string' ? data.logoUrl : null,
+          rev: typeof data.rev === 'number' ? data.rev : 0,
+          updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
+        });
+      }
+    } catch {
+      // Offline on login screen — keep cached branding.
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchBootstrap();
+    const id = window.setInterval(() => {
+      if (!authTokenRef.current && document.visibilityState === 'visible') {
+        void fetchBootstrap();
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [fetchBootstrap]);
+
+  const flushPushToServer = useCallback(async () => {
+    const token = authTokenRef.current;
+    if (!token) return;
+    if (isPushingRef.current) {
+      pushQueuedRef.current = true;
+      return;
+    }
+
+    isPushingRef.current = true;
+    setSyncStatus('syncing');
+
+    try {
+      const snapshot = latestDbRef.current;
+      const res = await fetch('/api/sync/state', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          clientId: clientIdRef.current,
+          baseRev: revRef.current,
+          db: snapshot,
+        }),
+      });
+
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+
+      if (!res.ok) {
+        setSyncStatus('error');
+        return;
+      }
+
+      const data = (await res.json()) as {
+        rev: number;
+        updatedAt: string;
+        merged?: boolean;
+        db: PosDatabase;
+      };
+      pendingDirtyRef.current = false;
+      revRef.current = data.rev;
+      setLastSyncAt(data.updatedAt);
+
+      // Reconcile local state if server merged concurrent edits from another device.
+      if (data.merged && !pushQueuedRef.current) {
+        applyServerSnapshot(data.db, data.rev, data.updatedAt);
+      } else {
+        setBootstrap({
+          storeName: data.db.settings.storeName,
+          address: data.db.settings.address,
+          phone: data.db.settings.phone,
+          logoUrl: data.db.settings.logoUrl,
+          rev: data.rev,
+          updatedAt: data.updatedAt,
+        });
+        setSyncStatus('synced');
+      }
+    } catch {
+      setSyncStatus('offline');
+    } finally {
+      isPushingRef.current = false;
+      if (pushQueuedRef.current && pendingDirtyRef.current && authTokenRef.current) {
+        pushQueuedRef.current = false;
+        void flushPushToServer();
+      }
+    }
+  }, [applyServerSnapshot, handleUnauthorized]);
+
+  const schedulePush = useCallback(() => {
+    if (!authTokenRef.current) return;
+    pendingDirtyRef.current = true;
+    if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    pushTimerRef.current = window.setTimeout(() => {
+      pushTimerRef.current = null;
+      void flushPushToServer();
+    }, 180);
+  }, [flushPushToServer]);
+
+  // Whenever db changes locally (not from remote SSE/fetch), schedule server push.
+  const hasMountedRef = useRef(false);
+  useEffect(() => {
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      return;
+    }
+    if (isRemoteApplyRef.current) {
+      isRemoteApplyRef.current = false;
+      return;
+    }
+    if (!authTokenRef.current) return;
+    schedulePush();
+  }, [db, schedulePush]);
+
+  const syncNow = useCallback(async (silent = false): Promise<boolean> => {
+    const token = authTokenRef.current;
+    if (!token) return false;
+    if (pendingDirtyRef.current) {
+      await flushPushToServer();
+      if (pendingDirtyRef.current) return false;
+    }
+    setSyncStatus('syncing');
+    try {
+      const res = await fetch('/api/sync/state', {
+        headers: {Authorization: `Bearer ${token}`},
+        cache: 'no-store',
+      });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return false;
+      }
+      if (!res.ok) {
+        setSyncStatus('error');
+        if (!silent) onNotify('Gagal menyinkronkan data dari server.', 'error');
+        return false;
+      }
+      const data = (await res.json()) as {rev: number; updatedAt: string; db: PosDatabase};
+      if (data.rev !== revRef.current || !silent) {
+        applyServerSnapshot(data.db, data.rev, data.updatedAt);
+      } else {
+        setLastSyncAt(data.updatedAt);
+        setSyncStatus('synced');
+      }
+      return true;
+    } catch {
+      setSyncStatus('offline');
+      if (!silent) onNotify('Server tidak terjangkau. Data tetap tersimpan lokal sementara.', 'error');
+      return false;
+    }
+  }, [applyServerSnapshot, flushPushToServer, handleUnauthorized, onNotify]);
+
+  // Live SSE streaming using fetch() so Bearer token stays in headers (never in URL).
+  useEffect(() => {
+    if (!authToken) return;
+    let cancelled = false;
+    let retryTimer: number | null = null;
+    let abortCtrl: AbortController | null = null;
+
+    const connect = async () => {
+      if (cancelled) return;
+      abortCtrl = new AbortController();
+      try {
+        const res = await fetch('/api/sync/events', {
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            Accept: 'text/event-stream',
+          },
+          signal: abortCtrl.signal,
+          cache: 'no-store',
+        });
+
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        if (!res.ok || !res.body) {
+          throw new Error('SSE unavailable');
+        }
+
+        // Catch up on reconnect or push pending offline changes immediately.
+        if (pendingDirtyRef.current) {
+          void flushPushToServer();
+        } else {
+          void syncNow(true);
+        }
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (!cancelled) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, {stream: true});
+
+          let sepIdx = buffer.indexOf('\n\n');
+          while (sepIdx !== -1) {
+            const rawBlock = buffer.slice(0, sepIdx);
+            buffer = buffer.slice(sepIdx + 2);
+            sepIdx = buffer.indexOf('\n\n');
+
+            if (!rawBlock || rawBlock.startsWith(':')) continue;
+            let eventName = 'message';
+            let dataLine = '';
+            for (const line of rawBlock.split('\n')) {
+              if (line.startsWith('event:')) eventName = line.slice(6).trim();
+              else if (line.startsWith('data:')) dataLine += line.slice(5).trim();
+            }
+            if (!dataLine) continue;
+            try {
+              const payload = JSON.parse(dataLine) as {
+                rev?: number;
+                updatedAt?: string;
+                originClientId?: string | null;
+                db?: PosDatabase;
+              };
+              if (eventName === 'state' && payload.db && typeof payload.rev === 'number') {
+                if (payload.originClientId === clientIdRef.current) continue;
+                if (payload.rev <= revRef.current) continue;
+                if (pendingDirtyRef.current) {
+                  void flushPushToServer();
+                } else {
+                  applyServerSnapshot(payload.db, payload.rev, payload.updatedAt);
+                }
+              }
+            } catch {
+              // Ignore malformed SSE chunk.
+            }
+          }
+        }
+      } catch {
+        if (!cancelled) {
+          setSyncStatus((prev) => (prev === 'error' ? 'error' : 'offline'));
+        }
+      } finally {
+        if (!cancelled) {
+          retryTimer = window.setTimeout(() => {
+            void connect();
+          }, 3000);
+        }
+      }
+    };
+
+    void connect();
+
+    const onOnline = () => {
+      if (pendingDirtyRef.current) {
+        void flushPushToServer();
+      } else {
+        void syncNow(true);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        if (pendingDirtyRef.current) {
+          void flushPushToServer();
+        } else {
+          void syncNow(true);
+        }
+      }
+    };
+    const fallbackPoll = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        if (pendingDirtyRef.current) {
+          void flushPushToServer();
+        } else {
+          void syncNow(true);
+        }
+      }
+    }, 20_000);
+
+    window.addEventListener('online', onOnline);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      abortCtrl?.abort();
+      if (retryTimer) window.clearTimeout(retryTimer);
+      window.clearInterval(fallbackPoll);
+      window.removeEventListener('online', onOnline);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [applyServerSnapshot, authToken, flushPushToServer, handleUnauthorized, syncNow]);
+
+  // Clear pending debounce timer on unmount.
+  useEffect(() => {
+    return () => {
+      if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+    };
+  }, []);
+
+  const loginWithPin = useCallback(
+    async (
+      pin: string,
+    ): Promise<{
+      ok: boolean;
+      user?: UserAccount;
+      error?: string;
+      remainingSec?: number;
+    }> => {
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({pin}),
+        });
+        const data = (await res.json()) as {
+          token?: string;
+          user?: UserAccount;
+          rev?: number;
+          updatedAt?: string;
+          db?: PosDatabase;
+          error?: string;
+          remainingSec?: number;
+        };
+        if (!res.ok || !data.token || !data.user || !data.db) {
+          return {
+            ok: false,
+            error: data.error || 'PIN tidak sesuai.',
+            remainingSec: data.remainingSec,
+          };
+        }
+        pendingDirtyRef.current = false;
+        authTokenRef.current = data.token;
+        setAuthToken(data.token);
+        applyServerSnapshot(data.db, data.rev ?? 1, data.updatedAt);
+        return {ok: true, user: data.user};
+      } catch {
+        return {
+          ok: false,
+          error: 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.',
+        };
+      }
+    },
+    [applyServerSnapshot],
+  );
+
+  const logoutSession = useCallback(async () => {
+    const token = authTokenRef.current;
+    if (token && pendingDirtyRef.current) {
+      await flushPushToServer();
+    }
+    authTokenRef.current = null;
+    setAuthToken(null);
+    pendingDirtyRef.current = false;
+    setSyncStatus('idle');
+    if (token) {
+      fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: {Authorization: `Bearer ${token}`},
+      }).catch(() => {});
+    }
+  }, [flushPushToServer]);
 
   const openShift = db.shifts.find((s) => s.status === 'OPEN') || null;
 
@@ -583,50 +1031,118 @@ export function usePosDB(onNotify: (msg: string, tone?: 'default' | 'error' | 's
     }));
   }, []);
 
+  // Server-backed user & PIN management (Owner only).
   const addUserAccount = useCallback(
-    (actor: UserAccount, name: string, pin: string, role: UserRole) => {
-      setDb((prev) => ({
-        ...prev,
-        users: [
-          ...prev.users,
-          {id: uid('u'), name: name.trim(), pin, role, isActive: true},
-        ],
-        auditLogs: appendAudit(prev, actor.name, 'TAMBAH_USER', `${name.trim()} (${role})`),
-      }));
+    async (
+      name: string,
+      pin: string,
+      role: UserRole,
+    ): Promise<{ok: boolean; error?: string}> => {
+      const token = authTokenRef.current;
+      if (!token) return {ok: false, error: 'Sesi login tidak aktif.'};
+      try {
+        const res = await fetch('/api/auth/users', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({name, pin, role, clientId: clientIdRef.current}),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          rev?: number;
+          updatedAt?: string;
+          db?: PosDatabase;
+          error?: string;
+        };
+        if (res.status === 401) {
+          handleUnauthorized();
+          return {ok: false, error: 'Sesi login berakhir.'};
+        }
+        if (!res.ok || !data.db || typeof data.rev !== 'number') {
+          return {ok: false, error: data.error || 'Gagal menambahkan pengguna.'};
+        }
+        applyServerSnapshot(data.db, data.rev, data.updatedAt);
+        return {ok: true};
+      } catch {
+        return {ok: false, error: 'Tidak dapat terhubung ke server.'};
+      }
     },
-    [],
+    [applyServerSnapshot, handleUnauthorized],
   );
 
-  const updateUserPin = useCallback((actor: UserAccount, userId: string, newPin: string) => {
-    setDb((prev) => {
-      const target = prev.users.find((u) => u.id === userId);
-      if (!target) return prev;
-      return {
-        ...prev,
-        users: prev.users.map((u) => (u.id === userId ? {...u, pin: newPin} : u)),
-        auditLogs: appendAudit(prev, actor.name, 'UBAH_PIN', `PIN ${target.name} diperbarui`),
-      };
-    });
-  }, []);
+  const updateUserPin = useCallback(
+    async (userId: string, newPin: string): Promise<{ok: boolean; error?: string}> => {
+      const token = authTokenRef.current;
+      if (!token) return {ok: false, error: 'Sesi login tidak aktif.'};
+      try {
+        const res = await fetch(`/api/auth/users/${encodeURIComponent(userId)}/pin`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({pin: newPin, clientId: clientIdRef.current}),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          rev?: number;
+          updatedAt?: string;
+          db?: PosDatabase;
+          error?: string;
+        };
+        if (res.status === 401) {
+          handleUnauthorized();
+          return {ok: false, error: 'Sesi login berakhir.'};
+        }
+        if (!res.ok || !data.db || typeof data.rev !== 'number') {
+          return {ok: false, error: data.error || 'Gagal memperbarui PIN.'};
+        }
+        applyServerSnapshot(data.db, data.rev, data.updatedAt);
+        return {ok: true};
+      } catch {
+        return {ok: false, error: 'Tidak dapat terhubung ke server.'};
+      }
+    },
+    [applyServerSnapshot, handleUnauthorized],
+  );
 
-  const toggleUserActive = useCallback((actor: UserAccount, userId: string) => {
-    setDb((prev) => {
-      const target = prev.users.find((u) => u.id === userId);
-      if (!target) return prev;
-      return {
-        ...prev,
-        users: prev.users.map((u) =>
-          u.id === userId ? {...u, isActive: !u.isActive} : u,
-        ),
-        auditLogs: appendAudit(
-          prev,
-          actor.name,
-          'STATUS_USER',
-          `${target.name} → ${!target.isActive ? 'Aktif' : 'Nonaktif'}`,
-        ),
-      };
-    });
-  }, []);
+  const toggleUserActive = useCallback(
+    async (userId: string): Promise<{ok: boolean; error?: string}> => {
+      const token = authTokenRef.current;
+      if (!token) return {ok: false, error: 'Sesi login tidak aktif.'};
+      try {
+        const res = await fetch(`/api/auth/users/${encodeURIComponent(userId)}/active`, {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({clientId: clientIdRef.current}),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          rev?: number;
+          updatedAt?: string;
+          db?: PosDatabase;
+          error?: string;
+        };
+        if (res.status === 401) {
+          handleUnauthorized();
+          return {ok: false, error: 'Sesi login berakhir.'};
+        }
+        if (!res.ok || !data.db || typeof data.rev !== 'number') {
+          return {ok: false, error: data.error || 'Gagal mengubah status akun.'};
+        }
+        applyServerSnapshot(data.db, data.rev, data.updatedAt);
+        return {ok: true};
+      } catch {
+        return {ok: false, error: 'Tidak dapat terhubung ke server.'};
+      }
+    },
+    [applyServerSnapshot, handleUnauthorized],
+  );
 
   const saveRawMaterial = useCallback(
     (user: UserAccount, mat: RawMaterial, isEdit: boolean) => {
@@ -963,35 +1479,91 @@ export function usePosDB(onNotify: (msg: string, tone?: 'default' | 'error' | 's
     [],
   );
 
-  const restoreDatabase = useCallback((nextDb: PosDatabase) => {
-    const def = createDefaultDatabase();
-    const savedBanners = nextDb.settings?.banners;
-    const normalizedBanners =
-      Array.isArray(savedBanners) && savedBanners.length > 0
-        ? def.settings.banners.map((fallback, idx) => ({
-            ...fallback,
-            ...(savedBanners[idx] || {}),
-          }))
-        : def.settings.banners;
-    setDb({
-      ...def,
-      ...nextDb,
-      settings: {...def.settings, ...nextDb.settings, banners: normalizedBanners},
-      rawMaterials: Array.isArray(nextDb.rawMaterials) ? nextDb.rawMaterials : def.rawMaterials,
-      supplierPurchases: Array.isArray(nextDb.supplierPurchases) ? nextDb.supplierPurchases : [],
-      recipes: Array.isArray(nextDb.recipes) ? nextDb.recipes : def.recipes,
-      productionLogs: Array.isArray(nextDb.productionLogs) ? nextDb.productionLogs : [],
-      members: Array.isArray(nextDb.members) ? nextDb.members : def.members,
-    });
-  }, []);
+  const restoreDatabase = useCallback(
+    async (nextDb: PosDatabase): Promise<{ok: boolean; error?: string}> => {
+      const token = authTokenRef.current;
+      if (!token) return {ok: false, error: 'Sesi login tidak aktif.'};
+      setSyncStatus('syncing');
+      try {
+        const res = await fetch('/api/sync/restore', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({db: nextDb, clientId: clientIdRef.current}),
+        });
+        const data = (await res.json()) as {
+          rev?: number;
+          updatedAt?: string;
+          db?: PosDatabase;
+          error?: string;
+        };
+        if (res.status === 401) {
+          handleUnauthorized();
+          return {ok: false, error: 'Sesi login berakhir.'};
+        }
+        if (!res.ok || !data.db || typeof data.rev !== 'number') {
+          setSyncStatus('error');
+          return {ok: false, error: data.error || 'Gagal restore database ke server.'};
+        }
+        pendingDirtyRef.current = false;
+        applyServerSnapshot(data.db, data.rev, data.updatedAt);
+        return {ok: true};
+      } catch {
+        setSyncStatus('offline');
+        return {ok: false, error: 'Server tidak terjangkau.'};
+      }
+    },
+    [applyServerSnapshot, handleUnauthorized],
+  );
 
-  const resetToDemo = useCallback(() => {
-    const def = createDefaultDatabase();
-    setDb(def);
-  }, []);
+  const resetToDemo = useCallback(async (): Promise<{ok: boolean; error?: string}> => {
+    const token = authTokenRef.current;
+    if (!token) return {ok: false, error: 'Sesi login tidak aktif.'};
+    setSyncStatus('syncing');
+    try {
+      const res = await fetch('/api/sync/reset', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({clientId: clientIdRef.current}),
+      });
+      const data = (await res.json()) as {
+        rev?: number;
+        updatedAt?: string;
+        db?: PosDatabase;
+        error?: string;
+      };
+      if (res.status === 401) {
+        handleUnauthorized();
+        return {ok: false, error: 'Sesi login berakhir.'};
+      }
+      if (!res.ok || !data.db || typeof data.rev !== 'number') {
+        setSyncStatus('error');
+        return {ok: false, error: data.error || 'Gagal mereset database di server.'};
+      }
+      pendingDirtyRef.current = false;
+      applyServerSnapshot(data.db, data.rev, data.updatedAt);
+      return {ok: true};
+    } catch {
+      setSyncStatus('offline');
+      return {ok: false, error: 'Server tidak terjangkau.'};
+    }
+  }, [applyServerSnapshot, handleUnauthorized]);
 
   return {
     db,
+    bootstrap,
+    authToken,
+    syncStatus,
+    lastSyncAt,
+    remoteVersion,
+    loginWithPin,
+    logoutSession,
+    syncNow,
     openShift,
     openNewShift,
     recordCashMovement,

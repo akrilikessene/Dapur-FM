@@ -54,7 +54,7 @@ export interface StoreSettings {
 export interface UserAccount {
   id: string;
   name: string;
-  pin: string;
+  pin?: string;
   role: UserRole;
   isActive: boolean;
 }

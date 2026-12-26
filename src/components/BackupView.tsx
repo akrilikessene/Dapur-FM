@@ -1,6 +1,7 @@
-import React, {useState} from 'react';
-import {Bluetooth, Download, Loader2, Printer, RotateCcw, Trash2, Upload, UserPlus} from 'lucide-react';
+import React, {useEffect, useState} from 'react';
+import {Bluetooth, Download, Loader2, Printer, RefreshCw, RotateCcw, Trash2, Upload, UserPlus} from 'lucide-react';
 import {DEFAULT_BANNERS, MENU_FALLBACK_PLACEHOLDER} from '../data/defaultData';
+import type {SyncStatus} from '../hooks/usePosDB';
 import type {BannerItem, PosDatabase, StoreSettings, UserAccount, UserRole} from '../types/pos';
 import type {BluetoothPrinterState} from '../utils/bluetoothPrinter';
 import {
@@ -14,25 +15,33 @@ import {
 interface BackupViewProps {
   db: PosDatabase;
   currentUser: UserAccount;
+  syncStatus: SyncStatus;
+  lastSyncAt: string | null;
+  remoteVersion: number;
   btPrinter: BluetoothPrinterState & {
     connect: () => Promise<{ok: boolean; deviceName?: string; error?: string}>;
     disconnect: () => void;
     printTest: (settings: StoreSettings) => Promise<{ok: boolean; error?: string}>;
   };
+  onSyncNow: () => Promise<boolean>;
   onUpdateSettings: (next: Partial<StoreSettings>) => void;
   onMarkBackupDone: () => void;
-  onAddUser: (name: string, pin: string, role: UserRole) => void;
-  onUpdateUserPin: (userId: string, newPin: string) => void;
-  onToggleUserActive: (userId: string) => void;
-  onRestoreDB: (next: PosDatabase) => void;
-  onResetDemo: () => void;
+  onAddUser: (name: string, pin: string, role: UserRole) => Promise<{ok: boolean; error?: string}>;
+  onUpdateUserPin: (userId: string, newPin: string) => Promise<{ok: boolean; error?: string}>;
+  onToggleUserActive: (userId: string) => Promise<{ok: boolean; error?: string}>;
+  onRestoreDB: (next: PosDatabase) => Promise<{ok: boolean; error?: string}>;
+  onResetDemo: () => Promise<{ok: boolean; error?: string}>;
   onNotify: (msg: string, tone?: 'default' | 'error' | 'success') => void;
 }
 
 export const BackupView: React.FC<BackupViewProps> = ({
   db,
   currentUser,
+  syncStatus,
+  lastSyncAt,
+  remoteVersion,
   btPrinter,
+  onSyncNow,
   onUpdateSettings,
   onMarkBackupDone,
   onAddUser,
@@ -56,6 +65,25 @@ export const BackupView: React.FC<BackupViewProps> = ({
       ...(db.settings.banners?.[idx] || {}),
     })),
   );
+
+  // Keep form drafts aligned when another device updates store settings.
+  useEffect(() => {
+    setStoreName(db.settings.storeName);
+    setAddress(db.settings.address);
+    setPhone(db.settings.phone);
+    setFooterNote(db.settings.footerNote);
+    setQrisMdr(String(db.settings.qrisMdrPercent));
+    setBankName(db.settings.bankName || '');
+    setBankAccountNumber(db.settings.bankAccountNumber || '');
+    setBankAccountHolder(db.settings.bankAccountHolder || '');
+    setBannerDrafts(
+      DEFAULT_BANNERS.map((fallback, idx) => ({
+        ...fallback,
+        ...(db.settings.banners?.[idx] || {}),
+      })),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteVersion]);
 
   const [newUserName, setNewUserName] = useState('');
   const [newUserPin, setNewUserPin] = useState('');
@@ -178,14 +206,18 @@ export const BackupView: React.FC<BackupViewProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
         const parsed = JSON.parse(String(reader.result)) as PosDatabase;
         if (!parsed.products || !parsed.settings || !parsed.users) {
           throw new Error('Invalid format');
         }
-        onRestoreDB(parsed);
-        onNotify('Data berhasil dipulihkan dari file backup.', 'success');
+        const res = await onRestoreDB(parsed);
+        if (!res.ok) {
+          onNotify(res.error || 'Gagal memulihkan data ke server.', 'error');
+          return;
+        }
+        onNotify('Data berhasil dipulihkan & disinkronkan ke semua perangkat.', 'success');
       } catch {
         onNotify('File backup tidak valid atau rusak.', 'error');
       }
@@ -194,7 +226,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
     e.target.value = '';
   };
 
-  const handleAddUserSubmit = () => {
+  const handleAddUserSubmit = async () => {
     if (!newUserName.trim()) {
       onNotify('Nama pengguna wajib diisi.', 'error');
       return;
@@ -203,29 +235,29 @@ export const BackupView: React.FC<BackupViewProps> = ({
       onNotify('PIN harus tepat 4 digit angka.', 'error');
       return;
     }
-    if (db.users.some((u) => u.pin === newUserPin && u.isActive)) {
-      onNotify('PIN tersebut sudah dipakai akun aktif lain.', 'error');
+    const res = await onAddUser(newUserName, newUserPin, newUserRole);
+    if (!res.ok) {
+      onNotify(res.error || 'Gagal menambahkan akun.', 'error');
       return;
     }
-    onAddUser(newUserName, newUserPin, newUserRole);
     setNewUserName('');
     setNewUserPin('');
-    onNotify('Akun pengguna baru ditambahkan.', 'success');
+    onNotify('Akun pengguna baru ditambahkan & disinkronkan.', 'success');
   };
 
-  const handleSaveNewPin = (userId: string) => {
+  const handleSaveNewPin = async (userId: string) => {
     const nextPin = pinDrafts[userId] || '';
     if (!/^\d{4}$/.test(nextPin)) {
       onNotify('PIN baru harus tepat 4 digit angka.', 'error');
       return;
     }
-    if (db.users.some((u) => u.id !== userId && u.pin === nextPin && u.isActive)) {
-      onNotify('PIN sudah digunakan akun lain.', 'error');
+    const res = await onUpdateUserPin(userId, nextPin);
+    if (!res.ok) {
+      onNotify(res.error || 'Gagal memperbarui PIN.', 'error');
       return;
     }
-    onUpdateUserPin(userId, nextPin);
     setPinDrafts((prev) => ({...prev, [userId]: ''}));
-    onNotify('PIN berhasil diperbarui.', 'success');
+    onNotify('PIN berhasil diperbarui di server untuk semua perangkat.', 'success');
   };
 
   return (
@@ -735,7 +767,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
                       />
                       <button
                         type="button"
-                        onClick={() => handleSaveNewPin(u.id)}
+                        onClick={() => void handleSaveNewPin(u.id)}
                         className="min-h-[34px] whitespace-nowrap rounded-md border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         Simpan
@@ -746,7 +778,14 @@ export const BackupView: React.FC<BackupViewProps> = ({
                     {u.id !== currentUser.id ? (
                       <button
                         type="button"
-                        onClick={() => onToggleUserActive(u.id)}
+                        onClick={async () => {
+                          const res = await onToggleUserActive(u.id);
+                          if (!res.ok) {
+                            onNotify(res.error || 'Gagal mengubah status akun.', 'error');
+                          } else {
+                            onNotify('Status akun diperbarui.', 'success');
+                          }
+                        }}
                         className="min-h-[34px] whitespace-nowrap rounded-md border border-slate-200 px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                       >
                         {u.isActive ? 'Nonaktifkan' : 'Aktifkan'}
@@ -788,7 +827,7 @@ export const BackupView: React.FC<BackupViewProps> = ({
           </select>
           <button
             type="button"
-            onClick={handleAddUserSubmit}
+            onClick={() => void handleAddUserSubmit()}
             className="inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-slate-900 px-4 text-xs font-semibold text-white hover:bg-slate-800"
           >
             <UserPlus className="h-4 w-4" />
@@ -797,18 +836,61 @@ export const BackupView: React.FC<BackupViewProps> = ({
         </div>
       </section>
 
-      {/* Backup & Restore */}
+      {/* Sinkronisasi Server & Backup */}
       <section className="surface-card rounded-2xl p-6">
-        <h2 className="font-display text-lg font-semibold text-stone-900">
-          Backup &amp; Restore Data Lokal
-        </h2>
-        <p className="mt-1 text-xs text-stone-500">
-          Seluruh data disimpan di perangkat ini agar kasir tetap jalan saat internet mati. Backup
-          terakhir:{' '}
-          <strong className="font-mono text-slate-700 tabular-nums">
-            {db.settings.lastBackupAt ? formatDateTime(db.settings.lastBackupAt) : 'Belum pernah'}
-          </strong>
-        </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-stone-900">
+              Sinkronisasi Multi-Perangkat &amp; Backup
+            </h2>
+            <p className="mt-1 text-xs text-stone-500">
+              Data menu, logo, QRIS, banner, stok, member, shift, dan transaksi otomatis tersinkron
+              real-time antar HP/tablet/laptop lewat server. Backup terakhir:{' '}
+              <strong className="font-mono text-slate-700 tabular-nums">
+                {db.settings.lastBackupAt ? formatDateTime(db.settings.lastBackupAt) : 'Belum pernah'}
+              </strong>
+            </p>
+            <p className="mt-1 text-xs text-stone-600">
+              Status server:{' '}
+              <strong
+                className={
+                  syncStatus === 'synced'
+                    ? 'text-teal-800'
+                    : syncStatus === 'syncing'
+                      ? 'text-stone-700'
+                      : 'text-amber-700'
+                }
+              >
+                {syncStatus === 'synced'
+                  ? 'Tersinkron'
+                  : syncStatus === 'syncing'
+                    ? 'Menyinkronkan...'
+                    : syncStatus === 'offline'
+                      ? 'Offline (tersimpan sementara di perangkat)'
+                      : syncStatus === 'error'
+                        ? 'Gagal sinkron — coba lagi'
+                        : 'Siap'}
+              </strong>
+              {lastSyncAt ? (
+                <span className="ml-1.5 font-mono text-[11px] text-stone-400 tabular-nums">
+                  · {formatDateTime(lastSyncAt)}
+                </span>
+              ) : null}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              const ok = await onSyncNow();
+              if (ok) onNotify('Data terbaru berhasil disinkronkan dari server.', 'success');
+            }}
+            disabled={syncStatus === 'syncing'}
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-stone-200 bg-white px-4 text-xs font-semibold text-stone-800 transition-colors hover:bg-stone-50 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`} />
+            Sinkron Sekarang
+          </button>
+        </div>
 
         <div className="mt-4 flex flex-wrap gap-2.5">
           <button
@@ -838,10 +920,14 @@ export const BackupView: React.FC<BackupViewProps> = ({
               <span className="text-xs font-medium text-red-800">Hapus transaksi &amp; reset?</span>
               <button
                 type="button"
-                onClick={() => {
-                  onResetDemo();
+                onClick={async () => {
+                  const res = await onResetDemo();
                   setConfirmReset(false);
-                  onNotify('Data dikembalikan ke contoh awal.', 'success');
+                  if (!res.ok) {
+                    onNotify(res.error || 'Gagal mereset data.', 'error');
+                    return;
+                  }
+                  onNotify('Data dikembalikan ke contoh awal di semua perangkat.', 'success');
                 }}
                 className="min-h-[32px] rounded-md bg-red-700 px-3 text-xs font-semibold text-white"
               >

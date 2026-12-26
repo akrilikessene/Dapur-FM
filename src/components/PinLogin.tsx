@@ -1,18 +1,32 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {ArrowRight, Delete, Lock} from 'lucide-react';
-import type {StoreSettings, UserAccount} from '../types/pos';
+import {ArrowRight, Delete, Loader2, Lock} from 'lucide-react';
+import type {UserAccount} from '../types/pos';
 
 interface PinLoginProps {
-  settings: StoreSettings;
-  users: UserAccount[];
+  storeName: string;
+  address: string;
+  phone: string;
+  logoUrl: string | null;
+  onVerifyPin: (pin: string) => Promise<{
+    ok: boolean;
+    user?: UserAccount;
+    error?: string;
+    remainingSec?: number;
+  }>;
   onLogin: (user: UserAccount) => void;
 }
 
-export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) => {
+export const PinLogin: React.FC<PinLoginProps> = ({
+  storeName,
+  address,
+  phone,
+  logoUrl,
+  onVerifyPin,
+  onLogin,
+}) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
-
-  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
   const [lockedUntil, setLockedUntil] = useState<number>(0);
   const [remainingSec, setRemainingSec] = useState(0);
 
@@ -39,52 +53,52 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
   const isLocked = remainingSec > 0;
 
   const verifyPin = useCallback(
-    (code: string) => {
-      if (Date.now() < lockedUntil) return;
-      const matched = users.find((u) => u.isActive && u.pin === code);
-      if (!matched) {
-        setPin('');
-        setFailedAttempts((prev) => {
-          const next = prev + 1;
-          if (next >= 5) {
-            setLockedUntil(Date.now() + 30_000);
-            setError('Terlalu banyak percobaan gagal. Coba lagi dalam 30 detik.');
-            return 0;
-          }
-          setError(`PIN tidak sesuai. Sisa percobaan: ${5 - next}`);
-          return next;
-        });
-        return;
-      }
-      setFailedAttempts(0);
-      setLockedUntil(0);
+    async (code: string) => {
+      if (submitting || Date.now() < lockedUntil || code.length !== 4) return;
+      setSubmitting(true);
       setError('');
-      onLogin(matched);
+      try {
+        const res = await onVerifyPin(code);
+        if (!res.ok || !res.user) {
+          setPin('');
+          if (res.remainingSec && res.remainingSec > 0) {
+            setLockedUntil(Date.now() + res.remainingSec * 1000);
+          }
+          setError(res.error || 'PIN tidak sesuai.');
+          return;
+        }
+        setLockedUntil(0);
+        onLogin(res.user);
+      } finally {
+        setSubmitting(false);
+      }
     },
-    [lockedUntil, onLogin, users],
+    [lockedUntil, onLogin, onVerifyPin, submitting],
   );
 
   const pressDigit = useCallback(
     (digit: string) => {
-      if (Date.now() < lockedUntil) return;
+      if (submitting || Date.now() < lockedUntil) return;
       setError('');
       setPin((prev) => {
         if (prev.length >= 4) return prev;
         const next = prev + digit;
         if (next.length === 4) {
-          setTimeout(() => verifyPin(next), 100);
+          setTimeout(() => {
+            void verifyPin(next);
+          }, 80);
         }
         return next;
       });
     },
-    [lockedUntil, verifyPin],
+    [lockedUntil, submitting, verifyPin],
   );
 
   const handleBackspace = useCallback(() => {
-    if (Date.now() < lockedUntil) return;
+    if (submitting || Date.now() < lockedUntil) return;
     setError('');
     setPin((prev) => prev.slice(0, -1));
-  }, [lockedUntil]);
+  }, [lockedUntil, submitting]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -93,7 +107,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
       } else if (e.key === 'Backspace') {
         handleBackspace();
       } else if (e.key === 'Enter' && pin.length === 4) {
-        verifyPin(pin);
+        void verifyPin(pin);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -129,8 +143,8 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
           <div className="relative z-10 flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <img
-                src={settings.logoUrl || '/icon.svg'}
-                alt={`Logo ${settings.storeName}`}
+                src={logoUrl || '/icon.svg'}
+                alt={`Logo ${storeName}`}
                 referrerPolicy="no-referrer"
                 className="h-9 w-9 rounded-xl bg-white/10 object-contain p-0.5 backdrop-blur-sm"
               />
@@ -138,12 +152,12 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
                 Point of Sale
               </span>
             </div>
-            <span className="text-xs text-stone-300">Offline-Ready</span>
+            <span className="text-xs text-stone-300">Tersinkron Server</span>
           </div>
 
           <div className="relative z-10 max-w-sm">
             <h1 className="font-display text-4xl font-semibold leading-[1.1] tracking-tight text-white">
-              {settings.storeName}
+              {storeName}
             </h1>
             <p className="mt-4 text-sm leading-relaxed text-stone-200/90">
               Ruang kasir modern untuk pencatatan pesanan cepat, kontrol stok butiran dan paket,
@@ -151,9 +165,9 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
             </p>
             <div className="mt-6 h-px w-16 bg-amber-300/60" />
             <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-300">
-              <span>{settings.address}</span>
+              <span>{address}</span>
               <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{settings.phone}</span>
+              <span className="font-mono tabular-nums">{phone}</span>
             </div>
           </div>
         </div>
@@ -161,11 +175,11 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
         {/* Right PIN entry panel */}
         <div className="flex flex-col justify-center bg-white px-6 py-8 sm:px-10 sm:py-10">
           <div className="text-center">
-            {settings.logoUrl ? (
+            {logoUrl ? (
               <div className="mx-auto flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-stone-200 bg-white p-1.5 shadow-sm">
                 <img
-                  src={settings.logoUrl}
-                  alt={`Logo ${settings.storeName}`}
+                  src={logoUrl}
+                  alt={`Logo ${storeName}`}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-contain"
                 />
@@ -176,7 +190,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
               </div>
             )}
             <h2 className="mt-4 font-display text-2xl font-semibold tracking-tight text-stone-900 lg:hidden">
-              {settings.storeName}
+              {storeName}
             </h2>
             <h2 className="mt-4 hidden font-display text-2xl font-semibold tracking-tight text-stone-900 lg:block">
               Masuk Kasir
@@ -213,7 +227,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
               <button
                 key={d}
                 type="button"
-                disabled={isLocked}
+                disabled={isLocked || submitting}
                 onClick={() => pressDigit(d)}
                 className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-stone-50/70 font-mono text-lg font-semibold text-stone-900 transition-all duration-150 hover:border-stone-300 hover:bg-white active:scale-[0.95] active:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-45"
               >
@@ -222,7 +236,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
             ))}
             <button
               type="button"
-              disabled={isLocked}
+              disabled={isLocked || submitting}
               onClick={handleBackspace}
               aria-label="Hapus digit PIN"
               className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-white text-stone-500 transition-all duration-150 hover:bg-stone-50 hover:text-stone-900 active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-45"
@@ -231,7 +245,7 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
             </button>
             <button
               type="button"
-              disabled={isLocked}
+              disabled={isLocked || submitting}
               onClick={() => pressDigit('0')}
               className="flex h-14 items-center justify-center rounded-2xl border border-stone-200/80 bg-stone-50/70 font-mono text-lg font-semibold text-stone-900 transition-all duration-150 hover:border-stone-300 hover:bg-white active:scale-[0.95] active:bg-stone-100 disabled:cursor-not-allowed disabled:opacity-45"
             >
@@ -239,12 +253,12 @@ export const PinLogin: React.FC<PinLoginProps> = ({settings, users, onLogin}) =>
             </button>
             <button
               type="button"
-              onClick={() => verifyPin(pin)}
-              disabled={isLocked || pin.length !== 4}
+              onClick={() => void verifyPin(pin)}
+              disabled={isLocked || submitting || pin.length !== 4}
               aria-label="Masuk dengan PIN"
               className="btn-lacquer flex h-14 items-center justify-center rounded-2xl text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-35"
             >
-              <ArrowRight className="h-5 w-5" />
+              {submitting ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowRight className="h-5 w-5" />}
             </button>
           </div>
 

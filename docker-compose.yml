@@ -8,4 +8,10 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
+      - DATA_DIR=/app/data
       - GEMINI_API_KEY=
+    volumes:
+      - dapur-fm-data:/app/data
+
+volumes:
+  dapur-fm-data:

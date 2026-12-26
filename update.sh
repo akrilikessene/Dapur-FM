@@ -7,7 +7,8 @@ git pull
 echo "2/4 Build ulang image dapur-fm..."
 sudo docker build -t dapur-fm .
 
-echo "3/4 Mengganti container lama..."
+echo "3/4 Mengganti container lama (data server tetap aman di volume dapur-fm-data)..."
+sudo docker volume create dapur-fm-data >/dev/null
 sudo docker rm -f dapur-fm || true
 sudo docker run -d \
   --name dapur-fm \
@@ -15,6 +16,8 @@ sudo docker run -d \
   -p 3080:3000 \
   -e NODE_ENV=production \
   -e PORT=3000 \
+  -e DATA_DIR=/app/data \
+  -v dapur-fm-data:/app/data \
   dapur-fm
 
 echo "4/4 Mengecek kesehatan server..."

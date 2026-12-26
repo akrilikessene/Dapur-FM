@@ -17,6 +17,7 @@ interface ReportsViewProps {
   products: Product[];
   settings: StoreSettings;
   isOnline: boolean;
+  authToken: string | null;
   onNotify: (msg: string, tone?: 'default' | 'error' | 'success') => void;
 }
 
@@ -33,6 +34,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   products,
   settings,
   isOnline,
+  authToken,
   onNotify,
 }) => {
   const [dateFrom, setDateFrom] = useState(todayStr());
@@ -226,9 +228,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     };
 
     try {
+      const headers: Record<string, string> = {'Content-Type': 'application/json'};
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
       const res = await fetch('/api/analyze', {
         method: 'POST',
-        headers: {'Content-Type': 'application/json'},
+        headers,
         body: JSON.stringify({question: question.trim(), summary: summaryPayload}),
       });
       const data = await res.json();
