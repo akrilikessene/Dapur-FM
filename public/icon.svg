@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#b91c1c"/>
+  <g transform="translate(256 266)">
+    <!-- Bamboo steamer base -->
+    <rect x="-128" y="34" width="256" height="46" rx="14" fill="#fef2f2"/>
+    <rect x="-116" y="46" width="232" height="8" rx="4" fill="#b91c1c" opacity="0.22"/>
+    <!-- Dumpling left -->
+    <path d="M-104 26 C-104 -32 -48 -68 -8 -30 C16 -8 10 26 10 26 Z" fill="#ffffff"/>
+    <path d="M-84 18 C-74 -16 -46 -32 -28 -14" fill="none" stroke="#b91c1c" stroke-width="8" stroke-linecap="round" opacity="0.28"/>
+    <!-- Dumpling right -->
+    <path d="M-10 26 C-10 -8 14 -66 72 -38 C108 -20 104 26 104 26 Z" fill="#fff7ed"/>
+    <path d="M22 -14 C40 -32 68 -16 78 18" fill="none" stroke="#b91c1c" stroke-width="8" stroke-linecap="round" opacity="0.28"/>
+    <!-- Center foreground pleated dumpling -->
+    <path d="M-76 28 C-76 -48 -28 -86 0 -86 C28 -86 76 -48 76 28 Z" fill="#ffffff"/>
+    <path d="M-24 -70 C-14 -42 -10 -12 -10 10 M0 -78 L0 10 M24 -70 C14 -42 10 -12 10 10" fill="none" stroke="#b91c1c" stroke-width="7" stroke-linecap="round" opacity="0.32"/>
+    <!-- Gentle steam lines -->
+    <path d="M-46 -112 C-58 -134 -34 -148 -46 -168" fill="none" stroke="#fecaca" stroke-width="11" stroke-linecap="round"/>
+    <path d="M0 -122 C-12 -144 12 -162 0 -184" fill="none" stroke="#ffffff" stroke-width="11" stroke-linecap="round"/>
+    <path d="M46 -112 C34 -134 58 -148 46 -168" fill="none" stroke="#fecaca" stroke-width="11" stroke-linecap="round"/>
+  </g>
+</svg>

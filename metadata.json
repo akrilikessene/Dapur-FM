@@ -1,0 +1,6 @@
+{
+  "name": "Dapur FM — Kasir & Keuangan",
+  "description": "Aplikasi kasir POS, kontrol stok porsi dan paket, manajemen shift dan kas laci, cetak struk thermal 58mm, laporan laba kotor, serta analisis keuangan cerdas untuk toko dimsum Dapur FM.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
