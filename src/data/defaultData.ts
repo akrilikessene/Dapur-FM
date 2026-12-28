@@ -196,6 +196,9 @@ export function createDefaultDatabase(): PosDatabase {
       bluetoothPrinterName: null,
       memberEarnPerAmount: 10000,
       memberPointValue: 500,
+      whatsappNumber: '',
+      instagramHandle: '',
+      tiktokHandle: '',
       lastBackupAt: null,
     },
     users: [

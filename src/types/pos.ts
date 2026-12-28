@@ -48,6 +48,9 @@ export interface StoreSettings {
   bluetoothPrinterName: string | null;
   memberEarnPerAmount: number;
   memberPointValue: number;
+  whatsappNumber?: string;
+  instagramHandle?: string;
+  tiktokHandle?: string;
   lastBackupAt: string | null;
 }
 
@@ -285,4 +288,42 @@ export interface ShiftSummary {
   cashOut: number;
   expectedCash: number;
   moves: CashMovement[];
+}
+
+export interface PublicProductVariant {
+  id: string;
+  name: string;
+  price: number;
+  stockMultiplier: number;
+}
+
+export interface PublicProduct {
+  id: string;
+  categoryId: string;
+  name: string;
+  image: string;
+  unitLabel: string;
+  isAvailable: boolean;
+  isBundle: boolean;
+  availableStock: number;
+  variants: PublicProductVariant[];
+}
+
+export interface PublicStoreInfo {
+  storeName: string;
+  address: string;
+  phone: string;
+  logoUrl: string | null;
+  banners: BannerItem[];
+  whatsappNumber: string;
+  instagramHandle: string;
+  tiktokHandle: string;
+}
+
+export interface PublicCatalog {
+  rev: number;
+  updatedAt: string;
+  store: PublicStoreInfo;
+  categories: Category[];
+  products: PublicProduct[];
 }

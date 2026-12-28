@@ -1,12 +1,16 @@
 import React, {useCallback, useEffect, useState} from 'react';
 import {ArrowRight, Delete, Loader2, Lock} from 'lucide-react';
 import type {UserAccount} from '../types/pos';
+import {SocialLinks} from './SocialLinks';
 
 interface PinLoginProps {
   storeName: string;
   address: string;
   phone: string;
   logoUrl: string | null;
+  whatsappNumber?: string;
+  instagramHandle?: string;
+  tiktokHandle?: string;
   onVerifyPin: (pin: string) => Promise<{
     ok: boolean;
     user?: UserAccount;
@@ -14,6 +18,7 @@ interface PinLoginProps {
     remainingSec?: number;
   }>;
   onLogin: (user: UserAccount) => void;
+  onBackToStorefront?: () => void;
 }
 
 export const PinLogin: React.FC<PinLoginProps> = ({
@@ -21,8 +26,12 @@ export const PinLogin: React.FC<PinLoginProps> = ({
   address,
   phone,
   logoUrl,
+  whatsappNumber,
+  instagramHandle,
+  tiktokHandle,
   onVerifyPin,
   onLogin,
+  onBackToStorefront,
 }) => {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
@@ -169,6 +178,14 @@ export const PinLogin: React.FC<PinLoginProps> = ({
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums">{phone}</span>
             </div>
+            <SocialLinks
+              whatsappNumber={whatsappNumber}
+              instagramHandle={instagramHandle}
+              tiktokHandle={tiktokHandle}
+              variant="dark"
+              compact
+              className="mt-3 gap-x-4 gap-y-2"
+            />
           </div>
         </div>
 
@@ -265,6 +282,23 @@ export const PinLogin: React.FC<PinLoginProps> = ({
           <p className="mt-7 text-center text-[11px] text-stone-400">
             Akses khusus staf &amp; pemilik terdaftar
           </p>
+          {onBackToStorefront ? (
+            <button
+              type="button"
+              onClick={onBackToStorefront}
+              className="mt-2.5 text-center text-xs font-semibold text-stone-600 underline decoration-stone-300 underline-offset-4 transition-colors hover:text-stone-950"
+            >
+              Kembali ke Beranda Menu
+            </button>
+          ) : null}
+          <SocialLinks
+            whatsappNumber={whatsappNumber}
+            instagramHandle={instagramHandle}
+            tiktokHandle={tiktokHandle}
+            variant="light"
+            compact
+            className="mt-3 justify-center lg:hidden"
+          />
         </div>
       </div>
     </div>

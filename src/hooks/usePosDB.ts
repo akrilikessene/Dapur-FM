@@ -29,6 +29,9 @@ export interface BootstrapBranding {
   address: string;
   phone: string;
   logoUrl: string | null;
+  whatsappNumber: string;
+  instagramHandle: string;
+  tiktokHandle: string;
   rev: number;
   updatedAt: string;
 }
@@ -141,6 +144,9 @@ export function usePosDB(
       address: normalized.settings.address,
       phone: normalized.settings.phone,
       logoUrl: normalized.settings.logoUrl,
+      whatsappNumber: normalized.settings.whatsappNumber || '',
+      instagramHandle: normalized.settings.instagramHandle || '',
+      tiktokHandle: normalized.settings.tiktokHandle || '',
       rev,
       updatedAt: updatedAt || new Date().toISOString(),
     });
@@ -168,6 +174,9 @@ export function usePosDB(
           address: typeof data.address === 'string' ? data.address : '',
           phone: typeof data.phone === 'string' ? data.phone : '',
           logoUrl: typeof data.logoUrl === 'string' ? data.logoUrl : null,
+          whatsappNumber: typeof data.whatsappNumber === 'string' ? data.whatsappNumber : '',
+          instagramHandle: typeof data.instagramHandle === 'string' ? data.instagramHandle : '',
+          tiktokHandle: typeof data.tiktokHandle === 'string' ? data.tiktokHandle : '',
           rev: typeof data.rev === 'number' ? data.rev : 0,
           updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : '',
         });
@@ -242,6 +251,9 @@ export function usePosDB(
           address: data.db.settings.address,
           phone: data.db.settings.phone,
           logoUrl: data.db.settings.logoUrl,
+          whatsappNumber: data.db.settings.whatsappNumber || '',
+          instagramHandle: data.db.settings.instagramHandle || '',
+          tiktokHandle: data.db.settings.tiktokHandle || '',
           rev: data.rev,
           updatedAt: data.updatedAt,
         });

@@ -303,6 +303,9 @@ function broadcastBootstrap(): void {
     address: store.db.settings.address,
     phone: store.db.settings.phone,
     logoUrl: store.db.settings.logoUrl,
+    whatsappNumber: store.db.settings.whatsappNumber || '',
+    instagramHandle: store.db.settings.instagramHandle || '',
+    tiktokHandle: store.db.settings.tiktokHandle || '',
   });
 }
 
@@ -414,6 +417,62 @@ app.get('/api/sync/bootstrap', (_req, res) => {
     address: store.db.settings.address,
     phone: store.db.settings.phone,
     logoUrl: store.db.settings.logoUrl,
+    whatsappNumber: store.db.settings.whatsappNumber || '',
+    instagramHandle: store.db.settings.instagramHandle || '',
+    tiktokHandle: store.db.settings.tiktokHandle || '',
+  });
+});
+
+// Public read-only catalog for storefront visitors (strictly excludes PINs, HPP, transactions, and members).
+app.get('/api/public/catalog', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const allProducts = store.db.products;
+  const publicProducts = allProducts.map((p) => {
+    let availableStock = Math.max(0, Number(p.stockQty) || 0);
+    if (p.isBundle && Array.isArray(p.bundleComponents) && p.bundleComponents.length > 0) {
+      availableStock = Math.min(
+        ...p.bundleComponents.map((comp) => {
+          const base = allProducts.find((bp) => bp.id === comp.productId);
+          if (!base || comp.qty <= 0) return 0;
+          return Math.floor(Math.max(0, base.stockQty) / comp.qty);
+        }),
+      );
+    }
+    return {
+      id: p.id,
+      categoryId: p.categoryId,
+      name: p.name,
+      image: p.image,
+      unitLabel: p.unitLabel,
+      isAvailable: p.isAvailable,
+      isBundle: p.isBundle,
+      availableStock: Number.isFinite(availableStock) ? availableStock : 0,
+      variants: p.variants.map((v) => ({
+        id: v.id,
+        name: v.name,
+        price: v.price,
+        stockMultiplier: v.stockMultiplier,
+      })),
+    };
+  });
+
+  const sortedCategories = [...store.db.categories].sort((a, b) => a.sortOrder - b.sortOrder);
+
+  res.json({
+    rev: store.rev,
+    updatedAt: store.updatedAt,
+    store: {
+      storeName: store.db.settings.storeName,
+      address: store.db.settings.address,
+      phone: store.db.settings.phone,
+      logoUrl: store.db.settings.logoUrl,
+      banners: store.db.settings.banners,
+      whatsappNumber: store.db.settings.whatsappNumber || '',
+      instagramHandle: store.db.settings.instagramHandle || '',
+      tiktokHandle: store.db.settings.tiktokHandle || '',
+    },
+    categories: sortedCategories,
+    products: publicProducts,
   });
 });
 

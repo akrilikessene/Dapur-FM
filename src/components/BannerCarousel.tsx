@@ -126,7 +126,7 @@ export const BannerCarousel: React.FC<BannerCarouselProps> = ({banners}) => {
     >
       <div
         ref={containerRef}
-        className={`relative h-[148px] w-full overflow-hidden sm:h-[192px] lg:h-[224px] ${
+        className={`relative h-[132px] w-full overflow-hidden sm:h-[192px] lg:h-[224px] ${
           isDragging ? 'cursor-grabbing' : 'cursor-grab'
         }`}
         onTouchStart={handleTouchStart}
@@ -170,14 +170,14 @@ export const BannerCarousel: React.FC<BannerCarouselProps> = ({banners}) => {
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stone-950/80 via-stone-950/30 to-transparent"
                     />
-                    <div className="pointer-events-none absolute right-0 bottom-0 left-0 px-4 pb-7 sm:px-6 sm:pb-8 lg:px-8">
+                    <div className="pointer-events-none absolute right-0 bottom-0 left-0 px-3.5 pb-6 sm:px-6 sm:pb-8 lg:px-8">
                       {slide.title?.trim() ? (
-                        <h2 className="max-w-xl font-display text-lg font-semibold leading-tight tracking-tight text-white drop-shadow-sm sm:text-2xl lg:text-[26px]">
+                        <h2 className="max-w-xl font-display text-[15px] font-semibold leading-tight tracking-tight text-white drop-shadow-sm sm:text-2xl lg:text-[26px]">
                           {slide.title}
                         </h2>
                       ) : null}
                       {slide.subtitle?.trim() ? (
-                        <p className="mt-1 max-w-lg text-xs text-stone-200 sm:text-sm">
+                        <p className="mt-0.5 line-clamp-2 max-w-lg text-[11px] text-stone-200 sm:mt-1 sm:text-sm">
                           {slide.subtitle}
                         </p>
                       ) : null}
@@ -197,22 +197,22 @@ export const BannerCarousel: React.FC<BannerCarouselProps> = ({banners}) => {
             type="button"
             onClick={goPrev}
             aria-label="Banner sebelumnya"
-            className="absolute top-1/2 left-2.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-stone-950/45 text-white backdrop-blur-sm transition-all hover:bg-stone-950/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:left-3 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+            className="absolute top-1/2 left-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-stone-950/45 text-white backdrop-blur-sm transition-all hover:bg-stone-950/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:left-3 sm:h-9 sm:w-9 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
           >
-            <ChevronLeft className="h-5 w-5" />
+            <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
           <button
             type="button"
             onClick={goNext}
             aria-label="Banner berikutnya"
-            className="absolute top-1/2 right-2.5 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-stone-950/45 text-white backdrop-blur-sm transition-all hover:bg-stone-950/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:right-3 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+            className="absolute top-1/2 right-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-stone-950/45 text-white backdrop-blur-sm transition-all hover:bg-stone-950/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:right-3 sm:h-9 sm:w-9 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
           >
-            <ChevronRight className="h-5 w-5" />
+            <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
           </button>
 
           {/* Bottom indicator bar / dots */}
           <div
-            className="absolute bottom-2.5 left-1/2 flex -translate-x-1/2 items-center gap-1.5"
+            className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-1.5 sm:bottom-2.5"
             role="tablist"
             aria-label="Pilih slide banner"
           >
@@ -226,8 +226,8 @@ export const BannerCarousel: React.FC<BannerCarouselProps> = ({banners}) => {
                   aria-selected={active}
                   aria-label={`Tampilkan banner ${idx + 1}`}
                   onClick={() => goTo(idx)}
-                  className={`h-2 rounded-full transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
-                    active ? 'w-6 bg-white shadow-sm' : 'w-2 bg-white/50 hover:bg-white/80'
+                  className={`h-1.5 rounded-full transition-all duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:h-2 ${
+                    active ? 'w-5 bg-white shadow-sm sm:w-6' : 'w-1.5 bg-white/50 hover:bg-white/80 sm:w-2'
                   }`}
                 />
               );

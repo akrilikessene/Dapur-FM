@@ -171,8 +171,59 @@ export function buildWhatsAppReceipt(trx: TransactionRecord, settings: StoreSett
       : []),
     '',
     settings.footerNote,
+    ...(settings.whatsappNumber?.trim() ||
+    settings.instagramHandle?.trim() ||
+    settings.tiktokHandle?.trim()
+      ? [
+          '',
+          ...(settings.whatsappNumber?.trim() ? [`WA: ${settings.whatsappNumber.trim()}`] : []),
+          ...(settings.instagramHandle?.trim()
+            ? [`IG: ${formatSocialHandle(settings.instagramHandle)}`]
+            : []),
+          ...(settings.tiktokHandle?.trim()
+            ? [`TikTok: ${formatSocialHandle(settings.tiktokHandle)}`]
+            : []),
+        ]
+      : []),
   ].filter((line, idx, arr) => line !== '' || (idx > 0 && arr[idx - 1] !== ''));
   return lines.join('\n');
+}
+
+export function extractSocialHandle(raw: string | undefined | null): string {
+  const input = (raw || '').trim();
+  if (!input) return '';
+  let cleaned = input
+    .replace(/^https?:\/\/(www\.)?(instagram\.com|tiktok\.com)\//i, '')
+    .split(/[?#]/)[0]
+    .replace(/^@+/, '')
+    .replace(/\/+$/, '')
+    .trim();
+  cleaned = cleaned.replace(/[^a-zA-Z0-9._-]/g, '');
+  return cleaned;
+}
+
+export function formatSocialHandle(raw: string | undefined | null): string {
+  const handle = extractSocialHandle(raw);
+  return handle ? `@${handle}` : '';
+}
+
+export function buildWhatsAppLink(raw: string | undefined | null): string | null {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (digits.length < 8 || digits.length > 15) return null;
+  const intl = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+  return `https://wa.me/${intl}`;
+}
+
+export function buildInstagramLink(raw: string | undefined | null): string | null {
+  const handle = extractSocialHandle(raw);
+  if (!handle) return null;
+  return `https://instagram.com/${handle}`;
+}
+
+export function buildTikTokLink(raw: string | undefined | null): string | null {
+  const handle = extractSocialHandle(raw);
+  if (!handle) return null;
+  return `https://www.tiktok.com/@${handle}`;
 }
 
 export function buildWhatsAppKitchenTicket(trx: TransactionRecord, settings: StoreSettings): string {

@@ -378,6 +378,22 @@ export function buildEscPosReceipt(
   if (settings.footerNote) {
     b.align('center').wrapLine(settings.footerNote, w);
   }
+  const hasSocial =
+    settings.whatsappNumber?.trim() ||
+    settings.instagramHandle?.trim() ||
+    settings.tiktokHandle?.trim();
+  if (hasSocial) {
+    b.align('center');
+    if (settings.whatsappNumber?.trim()) b.line(`WA: ${settings.whatsappNumber.trim()}`);
+    if (settings.instagramHandle?.trim()) {
+      const ig = settings.instagramHandle.trim().replace(/^@+/, '');
+      b.line(`IG: @${ig}`);
+    }
+    if (settings.tiktokHandle?.trim()) {
+      const tt = settings.tiktokHandle.trim().replace(/^@+/, '');
+      b.line(`TikTok: @${tt}`);
+    }
+  }
   b.feed(4).cut();
 
   return b.build();

@@ -12,7 +12,9 @@ import {PWAInstallButton} from './components/PWAInstallButton';
 import {ReceiptModal} from './components/ReceiptView';
 import {ReportsView} from './components/ReportsView';
 import {ShiftView} from './components/ShiftView';
+import {SocialLinks} from './components/SocialLinks';
 import {StockView} from './components/StockView';
+import {StorefrontView} from './components/StorefrontView';
 import {useBluetoothPrinter} from './hooks/useBluetoothPrinter';
 import {usePosDB} from './hooks/usePosDB';
 import {useOnlineStatus} from './hooks/usePWAInstall';
@@ -22,10 +24,11 @@ import type {
   DiscountType,
   OrderType,
   PaymentMethod,
+  PublicCatalog,
   TransactionRecord,
   UserAccount,
 } from './types/pos';
-import {calcShiftSummary, rp, uid} from './utils/format';
+import {calcShiftSummary, getEffectiveStock, rp, uid} from './utils/format';
 
 interface ToastState {
   msg: string;
@@ -89,7 +92,60 @@ export default function App() {
   }, [pos.bootstrap?.logoUrl, pos.db.settings.logoUrl]);
 
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [showStaffLogin, setShowStaffLogin] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return window.location.hash === '#kasir' || window.location.pathname === '/kasir';
+  });
   const [activeTab, setActiveTab] = useState<AppTab>('pos');
+
+  const openStaffLogin = useCallback(() => {
+    setShowStaffLogin(true);
+    if (typeof window !== 'undefined' && window.location.hash !== '#kasir') {
+      window.history.replaceState(null, '', '#kasir');
+    }
+  }, []);
+
+  const openStorefront = useCallback(() => {
+    setShowStaffLogin(false);
+    if (typeof window !== 'undefined' && window.location.hash === '#kasir') {
+      window.history.replaceState(null, '', window.location.pathname === '/kasir' ? '/' : window.location.pathname + window.location.search);
+    }
+  }, []);
+
+  const fallbackCatalog: PublicCatalog = useMemo(() => {
+    const storeSource = pos.bootstrap || pos.db.settings;
+    return {
+      rev: pos.bootstrap?.rev || 0,
+      updatedAt: pos.bootstrap?.updatedAt || '',
+      store: {
+        storeName: storeSource.storeName,
+        address: storeSource.address,
+        phone: storeSource.phone,
+        logoUrl: storeSource.logoUrl,
+        banners: pos.db.settings.banners,
+        whatsappNumber: storeSource.whatsappNumber || '',
+        instagramHandle: storeSource.instagramHandle || '',
+        tiktokHandle: storeSource.tiktokHandle || '',
+      },
+      categories: [...pos.db.categories].sort((a, b) => a.sortOrder - b.sortOrder),
+      products: pos.db.products.map((p) => ({
+        id: p.id,
+        categoryId: p.categoryId,
+        name: p.name,
+        image: p.image,
+        unitLabel: p.unitLabel,
+        isAvailable: p.isAvailable,
+        isBundle: p.isBundle,
+        availableStock: getEffectiveStock(p, pos.db.products, []),
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          name: v.name,
+          price: v.price,
+          stockMultiplier: v.stockMultiplier,
+        })),
+      })),
+    };
+  }, [pos.bootstrap, pos.db.categories, pos.db.products, pos.db.settings]);
 
   const [cart, setCart] = useState<CartItem[]>([]);
   const [orderType, setOrderType] = useState<OrderType>('TAKEAWAY');
@@ -176,14 +232,26 @@ export default function App() {
   if (!activeUser || !pos.authToken) {
     return (
       <>
-        <PinLogin
-          storeName={pos.bootstrap?.storeName || pos.db.settings.storeName}
-          address={pos.bootstrap?.address || pos.db.settings.address}
-          phone={pos.bootstrap?.phone || pos.db.settings.phone}
-          logoUrl={pos.bootstrap?.logoUrl ?? pos.db.settings.logoUrl}
-          onVerifyPin={pos.loginWithPin}
-          onLogin={handleLogin}
-        />
+        {showStaffLogin ? (
+          <PinLogin
+            storeName={pos.bootstrap?.storeName || pos.db.settings.storeName}
+            address={pos.bootstrap?.address || pos.db.settings.address}
+            phone={pos.bootstrap?.phone || pos.db.settings.phone}
+            logoUrl={pos.bootstrap?.logoUrl ?? pos.db.settings.logoUrl}
+            whatsappNumber={pos.bootstrap?.whatsappNumber ?? pos.db.settings.whatsappNumber}
+            instagramHandle={pos.bootstrap?.instagramHandle ?? pos.db.settings.instagramHandle}
+            tiktokHandle={pos.bootstrap?.tiktokHandle ?? pos.db.settings.tiktokHandle}
+            onVerifyPin={pos.loginWithPin}
+            onLogin={handleLogin}
+            onBackToStorefront={openStorefront}
+          />
+        ) : (
+          <StorefrontView
+            fallbackCatalog={fallbackCatalog}
+            onOpenStaffLogin={openStaffLogin}
+            onNotify={notify}
+          />
+        )}
         <div id="print-area" />
         {toast ? (
           <div
@@ -566,6 +634,25 @@ export default function App() {
             }}
             onNotify={notify}
           />
+        ) : null}
+
+        {pos.db.settings.whatsappNumber?.trim() ||
+        pos.db.settings.instagramHandle?.trim() ||
+        pos.db.settings.tiktokHandle?.trim() ? (
+          <footer className="mt-8 border-t border-stone-200/80 pt-5">
+            <div className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+              <span className="text-xs font-medium text-stone-500">
+                Ikuti &amp; hubungi {pos.db.settings.storeName}
+              </span>
+              <SocialLinks
+                whatsappNumber={pos.db.settings.whatsappNumber}
+                instagramHandle={pos.db.settings.instagramHandle}
+                tiktokHandle={pos.db.settings.tiktokHandle}
+                variant="light"
+                compact
+              />
+            </div>
+          </footer>
         ) : null}
       </main>
 

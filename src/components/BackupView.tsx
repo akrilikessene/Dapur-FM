@@ -59,6 +59,9 @@ export const BackupView: React.FC<BackupViewProps> = ({
   const [bankName, setBankName] = useState(db.settings.bankName || '');
   const [bankAccountNumber, setBankAccountNumber] = useState(db.settings.bankAccountNumber || '');
   const [bankAccountHolder, setBankAccountHolder] = useState(db.settings.bankAccountHolder || '');
+  const [whatsappNumber, setWhatsappNumber] = useState(db.settings.whatsappNumber || '');
+  const [instagramHandle, setInstagramHandle] = useState(db.settings.instagramHandle || '');
+  const [tiktokHandle, setTiktokHandle] = useState(db.settings.tiktokHandle || '');
   const [bannerDrafts, setBannerDrafts] = useState<BannerItem[]>(() =>
     DEFAULT_BANNERS.map((fallback, idx) => ({
       ...fallback,
@@ -76,6 +79,9 @@ export const BackupView: React.FC<BackupViewProps> = ({
     setBankName(db.settings.bankName || '');
     setBankAccountNumber(db.settings.bankAccountNumber || '');
     setBankAccountHolder(db.settings.bankAccountHolder || '');
+    setWhatsappNumber(db.settings.whatsappNumber || '');
+    setInstagramHandle(db.settings.instagramHandle || '');
+    setTiktokHandle(db.settings.tiktokHandle || '');
     setBannerDrafts(
       DEFAULT_BANNERS.map((fallback, idx) => ({
         ...fallback,
@@ -101,6 +107,9 @@ export const BackupView: React.FC<BackupViewProps> = ({
       bankName: bankName.trim(),
       bankAccountNumber: bankAccountNumber.trim(),
       bankAccountHolder: bankAccountHolder.trim(),
+      whatsappNumber: whatsappNumber.trim(),
+      instagramHandle: instagramHandle.trim(),
+      tiktokHandle: tiktokHandle.trim(),
       banners: bannerDrafts.map((b, idx) => ({
         ...b,
         imageUrl: db.settings.banners?.[idx]?.imageUrl || b.imageUrl,
@@ -374,6 +383,58 @@ export const BackupView: React.FC<BackupViewProps> = ({
             />
           </div>
         </div>
+
+        <div className="mt-5 border-t border-stone-100 pt-5">
+          <h3 className="text-sm font-bold text-stone-900">
+            Media Sosial Toko (WhatsApp, Instagram &amp; TikTok)
+          </h3>
+          <p className="mt-0.5 text-xs text-stone-500">
+            Otomatis ditampilkan sebagai tautan aktif di halaman login, footer kasir, struk cetak,
+            dan struk WhatsApp.
+          </p>
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="st-wa" className="block text-xs font-semibold text-slate-600">
+                WhatsApp (WA)
+              </label>
+              <input
+                id="st-wa"
+                type="text"
+                value={whatsappNumber}
+                onChange={(e) => setWhatsappNumber(e.target.value)}
+                placeholder="Contoh: 0812-3456-7890"
+                className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-200 px-3 font-mono text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="st-ig" className="block text-xs font-semibold text-slate-600">
+                Instagram (IG)
+              </label>
+              <input
+                id="st-ig"
+                type="text"
+                value={instagramHandle}
+                onChange={(e) => setInstagramHandle(e.target.value)}
+                placeholder="Contoh: @dapurfm.dimsum"
+                className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-200 px-3 text-sm"
+              />
+            </div>
+            <div>
+              <label htmlFor="st-tt" className="block text-xs font-semibold text-slate-600">
+                TikTok
+              </label>
+              <input
+                id="st-tt"
+                type="text"
+                value={tiktokHandle}
+                onChange={(e) => setTiktokHandle(e.target.value)}
+                placeholder="Contoh: @dapurfm.dimsum"
+                className="mt-1 min-h-[42px] w-full rounded-lg border border-slate-200 px-3 text-sm"
+              />
+            </div>
+          </div>
+        </div>
+
         <div className="mt-5 border-t border-stone-100 pt-5">
           <h3 className="text-sm font-bold text-stone-900">
             Pembayaran Non-Tunai (QRIS &amp; Rekening Owner)

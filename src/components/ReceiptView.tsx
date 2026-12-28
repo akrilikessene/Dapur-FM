@@ -7,6 +7,7 @@ import {
   buildWhatsAppReceipt,
   copyToClipboard,
   formatDateTime,
+  formatSocialHandle,
   formatTime,
   rp,
 } from '../utils/format';
@@ -132,6 +133,21 @@ export const ReceiptContent: React.FC<ReceiptContentProps> = ({transaction, sett
       <div className="my-2 border-t border-dashed border-black" />
 
       <div className="text-center text-[9.5px]">{settings.footerNote}</div>
+      {settings.whatsappNumber?.trim() ||
+      settings.instagramHandle?.trim() ||
+      settings.tiktokHandle?.trim() ? (
+        <div className="mt-1.5 space-y-0.5 text-center text-[9.5px]">
+          {settings.whatsappNumber?.trim() ? (
+            <div>WA: {settings.whatsappNumber.trim()}</div>
+          ) : null}
+          {settings.instagramHandle?.trim() ? (
+            <div>IG: {formatSocialHandle(settings.instagramHandle)}</div>
+          ) : null}
+          {settings.tiktokHandle?.trim() ? (
+            <div>TikTok: {formatSocialHandle(settings.tiktokHandle)}</div>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 };
