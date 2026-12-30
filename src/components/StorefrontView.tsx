@@ -2,6 +2,9 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   Check,
   Copy,
+  ExternalLink,
+  Loader2,
+  MapPin,
   Minus,
   Plus,
   Search,
@@ -33,6 +36,13 @@ interface BagItem {
   notes: string;
 }
 
+interface SharedLocation {
+  lat: number;
+  lng: number;
+  accuracy: number;
+  mapsUrl: string;
+}
+
 export const StorefrontView: React.FC<StorefrontViewProps> = ({
   fallbackCatalog,
   onOpenStaffLogin,
@@ -54,6 +64,9 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
   const [orderMode, setOrderMode] = useState<'TAKEAWAY' | 'DELIVERY'>('TAKEAWAY');
   const [orderNote, setOrderNote] = useState('');
   const [orderConfirmed, setOrderConfirmed] = useState(false);
+  const [sharedLocation, setSharedLocation] = useState<SharedLocation | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   const fetchCatalog = useCallback(async () => {
     try {
@@ -181,6 +194,44 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
     setDetailNotes('');
   };
 
+  const handleShareLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationError('Perangkat atau browser ini tidak mendukung berbagi lokasi otomatis.');
+      return;
+    }
+    setLocating(true);
+    setLocationError(null);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = Number(position.coords.latitude.toFixed(6));
+        const lng = Number(position.coords.longitude.toFixed(6));
+        const accuracy = Math.max(0, Math.round(position.coords.accuracy || 0));
+        const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+        setSharedLocation({lat, lng, accuracy, mapsUrl});
+        setLocating(false);
+        setOrderConfirmed(false);
+        onNotify('Lokasi berhasil diambil dan siap dikirim lewat WhatsApp.', 'success');
+      },
+      (err) => {
+        setLocating(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError(
+            'Izin lokasi ditolak. Aktifkan izin lokasi di browser agar bisa share location otomatis.',
+          );
+        } else if (err.code === err.TIMEOUT) {
+          setLocationError(
+            'Waktu pengambilan lokasi habis. Pastikan GPS aktif lalu coba lagi.',
+          );
+        } else {
+          setLocationError(
+            'Lokasi belum dapat ditemukan. Pastikan GPS perangkat aktif atau ketik alamat manual.',
+          );
+        }
+      },
+      {enableHighAccuracy: true, timeout: 12000, maximumAge: 15000},
+    );
+  };
+
   const buildOrderMessage = (): string => {
     const lines = [
       `Halo *${store.storeName}*, saya mau pesan:`,
@@ -195,8 +246,17 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
       `*Subtotal: ${rp(bagSubtotal)}*`,
       `Tipe: ${orderMode === 'TAKEAWAY' ? 'Ambil di Outlet' : 'Pesan Antar / Delivery'}`,
       customerName.trim() ? `Nama: ${customerName.trim()}` : '',
+      orderMode === 'DELIVERY' && sharedLocation
+        ? `Lokasi (Share Loc): ${sharedLocation.mapsUrl}`
+        : '',
       orderNote.trim()
-        ? `${orderMode === 'DELIVERY' ? 'Alamat / Catatan' : 'Catatan'}: ${orderNote.trim()}`
+        ? `${
+            orderMode === 'DELIVERY'
+              ? sharedLocation
+                ? 'Patokan / Catatan'
+                : 'Alamat / Catatan'
+              : 'Catatan'
+          }: ${orderNote.trim()}`
         : '',
     ].filter(Boolean);
     return lines.join('\n');
@@ -869,7 +929,10 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                       <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1">
                         <button
                           type="button"
-                          onClick={() => setOrderMode('TAKEAWAY')}
+                          onClick={() => {
+                            setOrderMode('TAKEAWAY');
+                            setLocationError(null);
+                          }}
                           className={`min-h-[38px] rounded-lg text-xs font-semibold transition-all ${
                             orderMode === 'TAKEAWAY'
                               ? 'bg-white text-stone-900 shadow-sm'
@@ -908,7 +971,11 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
 
                     <div>
                       <label htmlFor="cust-note" className="block text-xs font-semibold text-stone-600">
-                        {orderMode === 'DELIVERY' ? 'Alamat & Catatan Pengantaran' : 'Catatan Tambahan'}
+                        {orderMode === 'DELIVERY'
+                          ? sharedLocation
+                            ? 'Patokan / Catatan Pengantaran (opsional)'
+                            : 'Alamat & Catatan Pengantaran'
+                          : 'Catatan Tambahan'}
                       </label>
                       <textarea
                         id="cust-note"
@@ -917,12 +984,99 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                         onChange={(e) => setOrderNote(e.target.value)}
                         placeholder={
                           orderMode === 'DELIVERY'
-                            ? 'Alamat lengkap / patokan lokasi'
+                            ? sharedLocation
+                              ? 'Contoh: rumah pagar hitam, sebelah warung'
+                              : 'Alamat lengkap atau gunakan tombol Bagikan Lokasi di bawah'
                             : 'Jam ambil atau permintaan khusus'
                         }
                         className="mt-1 w-full rounded-xl border border-stone-200 px-3 py-2 text-sm focus:border-rose-800 focus:outline-none focus:ring-2 focus:ring-rose-100"
                       />
                     </div>
+
+                    {orderMode === 'DELIVERY' ? (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-semibold text-stone-600">
+                          Titik Lokasi Pengantaran (GPS)
+                        </span>
+                        {sharedLocation ? (
+                          <div className="rounded-xl border border-teal-200 bg-teal-50/75 px-3 py-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 text-xs font-semibold text-teal-900">
+                                  <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-700" />
+                                  <span>Lokasi terpasang</span>
+                                  {sharedLocation.accuracy > 0 ? (
+                                    <span className="font-mono text-[11px] font-medium text-teal-700 tabular-nums">
+                                      (±{sharedLocation.accuracy} m)
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="mt-0.5 truncate font-mono text-[11px] text-teal-800 tabular-nums">
+                                  {sharedLocation.lat}, {sharedLocation.lng}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSharedLocation(null);
+                                  setLocationError(null);
+                                }}
+                                aria-label="Hapus lokasi"
+                                className="rounded-lg p-1 text-teal-700 transition-colors hover:bg-teal-100 hover:text-teal-950"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <div className="mt-2 flex items-center gap-3 text-[11px] font-semibold">
+                              <a
+                                href={sharedLocation.mapsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-teal-800 underline underline-offset-2 hover:text-teal-950"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                                Cek di Peta
+                              </a>
+                              <button
+                                type="button"
+                                disabled={locating}
+                                onClick={handleShareLocation}
+                                className="text-stone-700 underline underline-offset-2 hover:text-stone-950 disabled:opacity-50"
+                              >
+                                {locating ? 'Memperbarui...' : 'Perbarui Titik'}
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={locating}
+                            onClick={handleShareLocation}
+                            className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-teal-700/25 bg-teal-50/60 px-3 text-xs font-semibold text-teal-900 transition-colors hover:bg-teal-100/70 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {locating ? (
+                              <>
+                                <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+                                <span>Mengambil lokasi perangkat...</span>
+                              </>
+                            ) : (
+                              <>
+                                <MapPin className="h-4 w-4 text-teal-700" />
+                                <span>Bagikan Lokasi Saya Sekarang</span>
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {locationError ? (
+                          <p className="text-[11px] leading-snug text-rose-700">{locationError}</p>
+                        ) : !sharedLocation ? (
+                          <p className="text-[11px] leading-snug text-stone-500">
+                            Otomatis melampirkan link Google Maps ke pesan WhatsApp tanpa perlu
+                            mengetik alamat.
+                          </p>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
                   {orderConfirmed ? (
@@ -936,6 +1090,8 @@ export const StorefrontView: React.FC<StorefrontViewProps> = ({
                             setBag([]);
                             setCustomerName('');
                             setOrderNote('');
+                            setSharedLocation(null);
+                            setLocationError(null);
                             setOrderConfirmed(false);
                           }}
                           className="mt-1 font-semibold underline underline-offset-2"
